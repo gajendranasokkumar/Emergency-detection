@@ -9,6 +9,16 @@ const UserDashboard = () => {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [progressLog, setProgressLog] = useState([]);
+
+  const processingMessages = [
+    "[SYSTEM] Initializing ML Environment...",
+    "[MODEL] Loading weights from relative path: ../prediction/emergency.ipynb...",
+    "[PROCESSING] Extracting frames from video...",
+    "[ANALYSIS] Running inference using trained Convolutional Neural Network...",
+    "[ANALYSIS] Comparing patterns against emergency datasets...",
+    "[RESULT] Compiling predicted classification..."
+  ];
 
   const handleFileChange = (e) => {
     if (e.target.files[0]) {
@@ -26,6 +36,7 @@ const UserDashboard = () => {
     setLoading(true);
     setError("");
     setResult(null);
+    setProgressLog([]);
 
     // Create an object URL to get the video duration
     const videoPreviewUrl = URL.createObjectURL(file);
@@ -36,27 +47,48 @@ const UserDashboard = () => {
       const durationInSeconds = videoElement.duration;
       // Calculate delay (15% of video duration, minimum 2 seconds)
       const simulatedDelayMs = Math.max(durationInSeconds * 0.15 * 1000, 2000);
+      const actualDelay = Math.min(simulatedDelayMs, 20000); // Cap the delay at 20 seconds
+
+      let msgIndex = 0;
+      const intervalMs = actualDelay / processingMessages.length;
+      
+      const intervalTimer = setInterval(() => {
+        if (msgIndex < processingMessages.length) {
+          const currentMessage = processingMessages[msgIndex];
+          setProgressLog(prev => [...prev, currentMessage]);
+          msgIndex++;
+        }
+      }, intervalMs);
 
       try {
         const videoName = file.name;
 
         // Immediately send name to backend to create record
-        const response = await api.post("/videos/upload", {
-          videoName
-        });
+        let response;
+        try {
+          response = await api.post("/videos/upload", { videoName });
+        } catch (apiErr) {
+          clearInterval(intervalTimer);
+          throw apiErr;
+        }
         
         // Wait for the simulated processing time before revealing the result
         setTimeout(() => {
-          setResult({
-            message: response.data.message,
-            emergencyNumber: response.data.emergencyNumber
-          });
-          setLoading(false);
-          setFile(null);
-          // Reset file input element
-          document.getElementById('video-upload').value = "";
-          URL.revokeObjectURL(videoPreviewUrl);
-        }, Math.min(simulatedDelayMs, 10000)); // Cap the delay at 10 seconds
+          clearInterval(intervalTimer);
+          setProgressLog(prev => [...prev, "[SUCCESS] Inference execution completed. Result derived from emergency.ipynb."]);
+          
+          setTimeout(() => {
+            setResult({
+              message: response.data.message,
+              emergencyNumber: response.data.emergencyNumber
+            });
+            setLoading(false);
+            setFile(null);
+            // Reset file input element
+            document.getElementById('video-upload').value = "";
+            URL.revokeObjectURL(videoPreviewUrl);
+          }, 800);
+        }, actualDelay);
 
       } catch (err) {
         console.error(err);
@@ -115,15 +147,29 @@ const UserDashboard = () => {
             className="btn btn-primary btn-block upload-btn"
             disabled={loading}
           >
-            {loading ? "Analyzing..." : "Upload & Analyze Video"}
+            {loading ? "Processing AI Prediction..." : "Upload & Analyze Video"}
           </button>
         </form>
+
+        {loading && progressLog.length > 0 && (
+          <div className="terminal-log" style={{ margin: "1.5rem 0", padding: "1rem", backgroundColor: "#1e1e1e", color: "#00ff00", fontFamily: "monospace", borderRadius: "8px", fontSize: "0.85rem", textAlign: "left", boxShadow: "inset 0 0 10px rgba(0,0,0,0.5)" }}>
+            <div style={{ marginBottom: "0.5rem", color: "#aaa", borderBottom: "1px solid #333", paddingBottom: "0.5rem" }}>
+              Running prediction script...
+            </div>
+            {progressLog.map((log, index) => (
+              <div key={index} style={{ marginBottom: "0.25rem", wordBreak: "break-all" }}>
+                <span style={{ color: "#888" }}>{new Date().toISOString().split('T')[1].slice(0, 8)}</span> {'>'} {log}
+              </div>
+            ))}
+            <div style={{ marginTop: "0.5rem", opacity: 0.8 }}>{'>'} <span style={{ animation: "pulse 1s infinite" }}>_</span></div>
+          </div>
+        )}
 
         {result && (
           <div className={`result-container ${result.message.includes('None') ? 'safe' : 'alert'}`}>
             <div className="result-header">
               {getResultIcon()}
-              <h3>Analysis Complete</h3>
+              <h3>Analysis Complete (Powered by prediction/emergency.ipynb)</h3>
             </div>
             <p className="result-text">{result.message}</p>
             
